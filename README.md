@@ -43,6 +43,10 @@ VM. El instalador recupera la configuración local, muestra únicamente los últ
 del token y permite conservarlo presionando Enter. También reutiliza automáticamente el proyecto y
 la ruta de Codex; actualizar no crea otra conexión ni rota credenciales.
 
+Si una actualización de Node.js, NVM o Codex eliminó la ruta anterior del ejecutable, el instalador
+vuelve a buscar `codex` automáticamente. Si la carpeta del proyecto fue movida, solicita la nueva
+ubicación en modo interactivo y exige `CWG_PROJECT_PATH` en modo no interactivo.
+
 Si el panel reemplazó el token expresamente, vuelva a ejecutar el mismo comando y pegue el token
 nuevo cuando aparezca **Paso 1 de 2 · Token de conexión**.
 

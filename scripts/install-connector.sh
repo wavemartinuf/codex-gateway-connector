@@ -139,6 +139,14 @@ case "$VM_AUTH_STATUS" in
     ;;
 esac
 
+if [ -n "$PROJECT_PATH" ] && [ ! -d "$PROJECT_PATH" ]; then
+  echo "La ruta de proyecto guardada ya no existe; debes seleccionar la ubicación actual." >&2
+  PROJECT_PATH=""
+fi
+if [ -z "$PROJECT_PATH" ] && [ "$NONINTERACTIVE" = "1" ]; then
+  echo "CWG_NONINTERACTIVE=1 requiere una ruta de proyecto válida en CWG_PROJECT_PATH o en la configuración guardada." >&2
+  exit 1
+fi
 if [ -z "$PROJECT_PATH" ]; then
   printf "\nPaso 2 de 2 · Proyecto\n" >/dev/tty
   printf "Ruta absoluta del proyecto [%s]: " "$PWD" >/dev/tty
@@ -155,6 +163,10 @@ esac
 }
 PROJECT_PATH="$(cd "$PROJECT_PATH" && pwd -P)"
 
+if [ -n "$CODEX_BIN" ] && [ ! -x "$CODEX_BIN" ]; then
+  echo "La ruta guardada de Codex ya no está disponible; buscando la instalación actual..." >&2
+  CODEX_BIN=""
+fi
 if [ -z "$CODEX_BIN" ]; then
   CODEX_BIN="$(command -v codex 2>/dev/null || true)"
 fi
@@ -180,7 +192,13 @@ fi
   exit 1
 }
 CODEX_BIN="$(cd "$(dirname "$CODEX_BIN")" && pwd -P)/$(basename "$CODEX_BIN")"
-"$CODEX_BIN" --version
+if ! CODEX_VERSION="$("$CODEX_BIN" --version 2>/dev/null)"; then
+  echo "Se encontró Codex en $CODEX_BIN, pero no se pudo ejecutar 'codex --version'." >&2
+  echo "Corrige la instalación o define CWG_CODEX_BIN con el ejecutable válido." >&2
+  exit 1
+fi
+printf '%s\n' "$CODEX_VERSION"
+unset CODEX_VERSION
 if ! "$CODEX_BIN" login status >/dev/null 2>&1; then
   echo "Codex está instalado, pero este usuario no tiene una sesión iniciada." >&2
   echo "Ejecuta 'codex login' y después vuelve a ejecutar este instalador." >&2
