@@ -25,12 +25,21 @@ curl -fsSL https://raw.githubusercontent.com/wavemartinuf/codex-gateway-connecto
 
 El instalador solicita el token sin mostrarlo y pregunta el directorio local del proyecto. Después:
 
-1. guarda la configuración con permisos `0600`;
-2. instala un servicio systemd del usuario;
-3. intenta habilitar el arranque persistente del servicio;
-4. conecta la VM al gateway.
+1. localiza Codex y comprueba `codex --version` y `codex login status`;
+2. guarda la ruta absoluta de Codex y la configuración con permisos `0600`;
+3. instala un servicio systemd del usuario;
+4. intenta habilitar el arranque persistente del servicio;
+5. conecta la VM al gateway.
 
 El token no se incluye en el comando ni debe guardarse en el historial del shell.
+
+Si Codex está en una ubicación no habitual, indique su ruta explícitamente:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/wavemartinuf/codex-gateway-connector/main/scripts/install-connector.sh \
+  | CWG_CLOUD_URL='https://codexgw.wavelinktech.com' \
+    CWG_CODEX_BIN='/ruta/absoluta/codex' sh
+```
 
 ## Operaciones permitidas
 

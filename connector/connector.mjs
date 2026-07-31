@@ -7,7 +7,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import readline from "node:readline";
 
-const AGENT_VERSION = "0.1.1";
+const AGENT_VERSION = "0.1.2";
 const MAX_LINE_BYTES = 16_000_000;
 const channels = new Map();
 let websocket = null;

@@ -16,7 +16,7 @@ command -v node >/dev/null 2>&1 || {
   exit 1
 }
 
-NODE_MAJOR="$(node -p 'Number(process.versions.node.split(\".\")[0])')"
+NODE_MAJOR="$(node -p 'Number(process.versions.node.split(".")[0])')"
 [ "$NODE_MAJOR" -ge 22 ] || {
   echo "Se requiere Node.js 22 o posterior." >&2
   exit 1
@@ -25,6 +25,7 @@ NODE_MAJOR="$(node -p 'Number(process.versions.node.split(\".\")[0])')"
 CLOUD_URL="${CWG_CLOUD_URL:-}"
 VM_TOKEN="${CWG_VM_TOKEN:-}"
 PROJECT_PATH="${CWG_PROJECT_PATH:-}"
+CODEX_BIN="${CWG_CODEX_BIN:-}"
 
 if [ -z "$CLOUD_URL" ]; then
   printf "URL de Codex Gateway: " >/dev/tty
@@ -63,6 +64,38 @@ esac
 }
 PROJECT_PATH="$(cd "$PROJECT_PATH" && pwd -P)"
 
+if [ -z "$CODEX_BIN" ]; then
+  CODEX_BIN="$(command -v codex 2>/dev/null || true)"
+fi
+if [ -z "$CODEX_BIN" ]; then
+  for candidate in \
+    "$HOME/.local/bin/codex" \
+    "$HOME/.npm-global/bin/codex" \
+    "$HOME/.volta/bin/codex" \
+    "$HOME/.local/share/mise/shims/codex" \
+    /usr/local/bin/codex \
+    /usr/bin/codex
+  do
+    if [ -x "$candidate" ]; then
+      CODEX_BIN="$candidate"
+      break
+    fi
+  done
+fi
+[ -n "$CODEX_BIN" ] && [ -x "$CODEX_BIN" ] || {
+  echo "No se encontró Codex CLI para este usuario." >&2
+  echo "Instala Codex, ejecuta 'codex login' y vuelve a ejecutar este instalador." >&2
+  echo "Si está en una ruta especial, usa CWG_CODEX_BIN=/ruta/absoluta/codex." >&2
+  exit 1
+}
+CODEX_BIN="$(cd "$(dirname "$CODEX_BIN")" && pwd -P)/$(basename "$CODEX_BIN")"
+"$CODEX_BIN" --version
+if ! "$CODEX_BIN" login status >/dev/null 2>&1; then
+  echo "Codex está instalado, pero este usuario no tiene una sesión iniciada." >&2
+  echo "Ejecuta 'codex login' y después vuelve a ejecutar este instalador." >&2
+  exit 1
+fi
+
 umask 077
 mkdir -p "$INSTALL_ROOT" "$CONFIG_ROOT" "$UNIT_ROOT"
 TEMPORARY="$INSTALL_ROOT/.connector.mjs.tmp"
@@ -73,6 +106,7 @@ mv "$TEMPORARY" "$INSTALL_ROOT/connector.mjs"
 CWG_WRITE_CLOUD_URL="$CLOUD_URL" \
 CWG_WRITE_VM_TOKEN="$VM_TOKEN" \
 CWG_WRITE_PROJECT_PATH="$PROJECT_PATH" \
+CWG_WRITE_CODEX_BIN="$CODEX_BIN" \
 CWG_WRITE_CONFIG="$CONFIG_ROOT/config.json" \
 node -e '
   const fs = require("fs");
@@ -80,6 +114,7 @@ node -e '
     cloudUrl: process.env.CWG_WRITE_CLOUD_URL,
     token: process.env.CWG_WRITE_VM_TOKEN,
     projectPath: process.env.CWG_WRITE_PROJECT_PATH,
+    codexBin: process.env.CWG_WRITE_CODEX_BIN,
   }, null, 2) + "\n", { mode: 0o600 });
 '
 unset VM_TOKEN CWG_VM_TOKEN
