@@ -7,14 +7,16 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import readline from "node:readline";
 
-const AGENT_VERSION = "0.1.3";
+const AGENT_VERSION = "0.1.4";
 const MAX_LINE_BYTES = 16_000_000;
+const CONNECT_TIMEOUT_MS = 15_000;
 const channels = new Map();
 let websocket = null;
 let heartbeat = null;
 let reconnectTimer = null;
 let stopping = false;
 let reconnectAttempt = 0;
+let lastGatewayMessageAt = 0;
 
 const config = await loadConfiguration();
 const codexBin = await discoverCodex(config.codexBin);
@@ -36,18 +38,34 @@ function connect() {
     return;
   }
   websocket = socket;
+  const connectTimer = setTimeout(() => {
+    if (stopping || websocket !== socket || socket.readyState === WebSocket.OPEN) return;
+    reconnectSocket(socket, "La conexión cifrada no terminó de abrirse");
+  }, CONNECT_TIMEOUT_MS);
+  connectTimer.unref();
 
   socket.addEventListener("open", () => {
+    if (websocket !== socket) {
+      try { socket.close(); } catch {}
+      return;
+    }
+    clearTimeout(connectTimer);
+    lastGatewayMessageAt = Date.now();
     send({ type: "authenticate", token: config.token });
   });
 
   socket.addEventListener("message", (event) => {
+    if (websocket !== socket) return;
+    lastGatewayMessageAt = Date.now();
     void handleMessage(event.data).catch((error) => {
       safeLog("error", error instanceof Error ? error.message : "Mensaje inválido del servidor");
     });
   });
 
   socket.addEventListener("close", (event) => {
+    clearTimeout(connectTimer);
+    if (websocket !== socket) return;
+    websocket = null;
     clearHeartbeat();
     stopAllChannels();
     if (stopping) return;
@@ -60,7 +78,10 @@ function connect() {
   });
 
   socket.addEventListener("error", () => {
+    clearTimeout(connectTimer);
+    if (stopping || websocket !== socket) return;
     safeLog("warn", "No se pudo mantener la conexión cifrada con el gateway");
+    reconnectSocket(socket, "La conexión cifrada falló");
   });
 }
 
@@ -204,7 +225,17 @@ function stopAllChannels() {
 
 function startHeartbeat(seconds) {
   clearHeartbeat();
-  heartbeat = setInterval(() => send({ type: "heartbeat", at: Date.now() }), seconds * 1_000);
+  const intervalMs = Math.max(5, seconds) * 1_000;
+  lastGatewayMessageAt = Date.now();
+  heartbeat = setInterval(() => {
+    const socket = websocket;
+    if (!socket) return;
+    if (Date.now() - lastGatewayMessageAt > intervalMs * 3) {
+      reconnectSocket(socket, "El gateway dejó de responder");
+      return;
+    }
+    send({ type: "heartbeat", at: Date.now() });
+  }, intervalMs);
   heartbeat.unref();
 }
 
@@ -229,8 +260,23 @@ function clearReconnect() {
   reconnectTimer = null;
 }
 
+function reconnectSocket(socket, reason) {
+  if (stopping || websocket !== socket) return;
+  websocket = null;
+  clearHeartbeat();
+  stopAllChannels();
+  try { socket.close(); } catch {}
+  scheduleReconnect(reason);
+}
+
 function send(message) {
-  if (websocket?.readyState === WebSocket.OPEN) websocket.send(JSON.stringify(message));
+  const socket = websocket;
+  if (socket?.readyState !== WebSocket.OPEN) return;
+  try {
+    socket.send(JSON.stringify(message));
+  } catch {
+    reconnectSocket(socket, "No se pudo enviar información al gateway");
+  }
 }
 
 function connectorUrl(cloudUrl) {
