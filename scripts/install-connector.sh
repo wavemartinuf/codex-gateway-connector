@@ -60,12 +60,6 @@ elif [ -z "$VM_TOKEN" ]; then
   echo "CWG_NONINTERACTIVE=1 requiere definir CWG_VM_TOKEN." >&2
   exit 1
 fi
-if [ -z "$PROJECT_PATH" ]; then
-  printf "\nPaso 2 de 2 · Proyecto\n" >/dev/tty
-  printf "Ruta absoluta del proyecto [%s]: " "$PWD" >/dev/tty
-  IFS= read -r PROJECT_PATH </dev/tty
-  PROJECT_PATH="${PROJECT_PATH:-$PWD}"
-fi
 
 if ! CLOUD_URL="$(
   CWG_VALIDATE_CLOUD_URL="$CLOUD_URL" node -e '
@@ -104,8 +98,42 @@ esac
   exit 1
 }
 VM_TOKEN_LAST4="${VM_TOKEN#${VM_TOKEN%????}}"
-echo "Token recibido correctamente (termina en $VM_TOKEN_LAST4)."
+echo "Token recibido (termina en $VM_TOKEN_LAST4). Validando con el gateway..."
 unset VM_TOKEN_LAST4
+
+if ! VM_AUTH_STATUS="$(
+  printf '%s\n' \
+    "url = \"$CLOUD_URL/api/vm/authenticate\"" \
+    'request = "POST"' \
+    "header = \"Authorization: Bearer $VM_TOKEN\"" \
+    'output = "/dev/null"' \
+    'write-out = "%{http_code}"' \
+  | curl --silent --show-error --config -
+)"; then
+  echo "No se pudo validar el token con Codex Gateway." >&2
+  echo "Comprueba la conexión HTTPS de esta VM y vuelve a intentarlo." >&2
+  exit 1
+fi
+case "$VM_AUTH_STATUS" in
+  200) echo "Token validado correctamente." ;;
+  401)
+    echo "El token de conexión no es válido o ya fue reemplazado." >&2
+    echo "En el panel abre la VM, pulsa “Reinstalar / token nuevo” y pega el token recién generado." >&2
+    exit 1
+    ;;
+  *)
+    echo "Codex Gateway no pudo validar el token (HTTP $VM_AUTH_STATUS)." >&2
+    echo "Vuelve a intentarlo; si persiste, revisa el estado del servicio en el panel." >&2
+    exit 1
+    ;;
+esac
+
+if [ -z "$PROJECT_PATH" ]; then
+  printf "\nPaso 2 de 2 · Proyecto\n" >/dev/tty
+  printf "Ruta absoluta del proyecto [%s]: " "$PWD" >/dev/tty
+  IFS= read -r PROJECT_PATH </dev/tty
+  PROJECT_PATH="${PROJECT_PATH:-$PWD}"
+fi
 case "$PROJECT_PATH" in
   /*) ;;
   *) echo "La ruta del proyecto debe ser absoluta." >&2; exit 1 ;;
@@ -147,33 +175,6 @@ if ! "$CODEX_BIN" login status >/dev/null 2>&1; then
   echo "Ejecuta 'codex login' y después vuelve a ejecutar este instalador." >&2
   exit 1
 fi
-
-if ! VM_AUTH_STATUS="$(
-  printf '%s\n' \
-    "url = \"$CLOUD_URL/api/vm/authenticate\"" \
-    'request = "POST"' \
-    "header = \"Authorization: Bearer $VM_TOKEN\"" \
-    'output = "/dev/null"' \
-    'write-out = "%{http_code}"' \
-  | curl --silent --show-error --config -
-)"; then
-  echo "No se pudo validar el token con Codex Gateway." >&2
-  echo "Comprueba la conexión HTTPS de esta VM y vuelve a intentarlo." >&2
-  exit 1
-fi
-case "$VM_AUTH_STATUS" in
-  200) ;;
-  401)
-    echo "El token de conexión no es válido o ya fue reemplazado." >&2
-    echo "En el panel abre la VM, pulsa “Reinstalar / token nuevo” y pega el token recién generado." >&2
-    exit 1
-    ;;
-  *)
-    echo "Codex Gateway no pudo validar el token (HTTP $VM_AUTH_STATUS)." >&2
-    echo "Vuelve a intentarlo; si persiste, revisa el estado del servicio en el panel." >&2
-    exit 1
-    ;;
-esac
 
 umask 077
 mkdir -p "$INSTALL_ROOT" "$CONFIG_ROOT" "$UNIT_ROOT"
