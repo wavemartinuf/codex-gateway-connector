@@ -7,11 +7,12 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import readline from "node:readline";
 
-const AGENT_VERSION = "0.1.2";
+const AGENT_VERSION = "0.1.3";
 const MAX_LINE_BYTES = 16_000_000;
 const channels = new Map();
 let websocket = null;
 let heartbeat = null;
+let reconnectTimer = null;
 let stopping = false;
 let reconnectAttempt = 0;
 
@@ -26,7 +27,14 @@ process.once("SIGINT", shutdown);
 
 function connect() {
   if (stopping) return;
-  const socket = new WebSocket(connectorUrl(config.cloudUrl));
+  clearReconnect();
+  let socket;
+  try {
+    socket = new WebSocket(connectorUrl(config.cloudUrl));
+  } catch (error) {
+    scheduleReconnect(error instanceof Error ? error.message : "No se pudo abrir la conexión");
+    return;
+  }
   websocket = socket;
 
   socket.addEventListener("open", () => {
@@ -39,16 +47,21 @@ function connect() {
     });
   });
 
-  socket.addEventListener("close", () => {
+  socket.addEventListener("close", (event) => {
     clearHeartbeat();
     stopAllChannels();
     if (stopping) return;
-    const delay = Math.min(30_000, 500 * 2 ** reconnectAttempt);
-    reconnectAttempt += 1;
-    setTimeout(connect, delay).unref();
+    const reason = String(event.reason || "").trim();
+    scheduleReconnect(
+      reason
+        ? `El gateway cerró la conexión (${event.code}): ${reason}`
+        : `La conexión con el gateway se cerró (${event.code})`,
+    );
   });
 
-  socket.addEventListener("error", () => undefined);
+  socket.addEventListener("error", () => {
+    safeLog("warn", "No se pudo mantener la conexión cifrada con el gateway");
+  });
 }
 
 async function handleMessage(raw) {
@@ -71,7 +84,18 @@ async function handleMessage(raw) {
     });
     return;
   }
-  if (message.type === "heartbeat.ack" || message.type === "ready.ack") return;
+  if (message.type === "heartbeat.ack") return;
+  if (message.type === "ready.ack") {
+    if (message.configured === false) {
+      safeLog(
+        "error",
+        typeof message.error === "string"
+          ? message.error
+          : "El gateway rechazó la configuración de esta VM",
+      );
+    }
+    return;
+  }
   if (message.type === "request") {
     await handleRequest(message);
     return;
@@ -189,6 +213,22 @@ function clearHeartbeat() {
   heartbeat = null;
 }
 
+function scheduleReconnect(reason) {
+  if (stopping || reconnectTimer) return;
+  const delay = Math.min(30_000, 500 * 2 ** reconnectAttempt);
+  reconnectAttempt += 1;
+  safeLog("warn", `${reason}. Reintentando en ${Math.ceil(delay / 1_000)} s.`);
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    connect();
+  }, delay);
+}
+
+function clearReconnect() {
+  if (reconnectTimer) clearTimeout(reconnectTimer);
+  reconnectTimer = null;
+}
+
 function send(message) {
   if (websocket?.readyState === WebSocket.OPEN) websocket.send(JSON.stringify(message));
 }
@@ -302,6 +342,7 @@ function safeLog(level, message) {
 function shutdown() {
   stopping = true;
   clearHeartbeat();
+  clearReconnect();
   stopAllChannels();
   websocket?.close();
   setTimeout(() => process.exit(0), 250).unref();
