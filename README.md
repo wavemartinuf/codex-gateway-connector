@@ -38,9 +38,13 @@ Cuando el gateway acepta el token, el panel cambia a **Token validado** mientras
 de instalarse. No genere otro token durante esa fase. Si la VM tarda en aparecer en línea, el panel
 ofrece un diagnóstico listo para copiar.
 
-Si el panel reemplazó el token, vuelva a ejecutar el mismo comando y pegue el token nuevo cuando
-aparezca **Paso 1 de 2 · Token de conexión**. El instalador no conserva silenciosamente un token
-anterior en modo interactivo.
+Cuando el panel muestre **Actualización del conector disponible**, copie y ejecute su comando en la
+VM. El instalador recupera la configuración local, muestra únicamente los últimos cuatro caracteres
+del token y permite conservarlo presionando Enter. También reutiliza automáticamente el proyecto y
+la ruta de Codex; actualizar no crea otra conexión ni rota credenciales.
+
+Si el panel reemplazó el token expresamente, vuelva a ejecutar el mismo comando y pegue el token
+nuevo cuando aparezca **Paso 1 de 2 · Token de conexión**.
 
 Si Codex está en una ubicación no habitual, indique su ruta explícitamente:
 
@@ -58,8 +62,12 @@ El protocolo solo admite:
 - consultar `codex login status`;
 - iniciar y detener `codex app-server`;
 - transportar JSONL de esa instancia.
+- listar, consultar estado y obtener el diff de tasks de Codex Cloud;
+- crear un task de Codex Cloud con un environment e instrucción validados.
 
-No existe una operación para ejecutar comandos arbitrarios.
+Todas las operaciones usan argumentos fijos, `shell: false`, el proyecto configurado y límites de
+tiempo y salida. No existe una operación para ejecutar comandos arbitrarios ni para elegir otro
+directorio remotamente.
 
 ## Archivos instalados
 
