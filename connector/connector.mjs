@@ -7,7 +7,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import readline from "node:readline";
 
-const AGENT_VERSION = "0.1.4";
+const AGENT_VERSION = "0.1.5";
 const MAX_LINE_BYTES = 16_000_000;
 const CONNECT_TIMEOUT_MS = 15_000;
 const channels = new Map();
@@ -147,6 +147,52 @@ async function handleRequest(message) {
       result = await startAppServer(safeId(payload.channelId), payload.projectPath);
     } else if (operation === "app.stop") {
       result = stopChannel(safeId(payload.channelId));
+    } else if (operation === "cloud.list") {
+      result = await capture(
+        codexBin,
+        [
+          "cloud",
+          "list",
+          "--json",
+          "--limit",
+          "20",
+          "--env",
+          safeEnvironment(payload.environmentId),
+        ],
+        projectPath,
+        30_000,
+        500_000,
+      );
+    } else if (operation === "cloud.status") {
+      result = await capture(
+        codexBin,
+        ["cloud", "status", safeTask(payload.taskId)],
+        projectPath,
+        30_000,
+        500_000,
+      );
+    } else if (operation === "cloud.diff") {
+      result = await capture(
+        codexBin,
+        ["cloud", "diff", safeTask(payload.taskId)],
+        projectPath,
+        60_000,
+        5_000_000,
+      );
+    } else if (operation === "cloud.create") {
+      result = await capture(
+        codexBin,
+        [
+          "cloud",
+          "exec",
+          "--env",
+          safeEnvironment(payload.environmentId),
+          safeInstruction(payload.instruction),
+        ],
+        projectPath,
+        60_000,
+        500_000,
+      );
     } else {
       throw new Error("Operación no permitida por el conector");
     }
@@ -167,6 +213,9 @@ async function startAppServer(channelId, requestedPath) {
   const workingDirectory = await validateProjectPath(
     typeof requestedPath === "string" ? requestedPath : projectPath,
   );
+  if (workingDirectory !== projectPath) {
+    throw new Error("La ruta solicitada no coincide con el proyecto autorizado");
+  }
   const child = spawn(codexBin, ["app-server", "--listen", "stdio://"], {
     cwd: workingDirectory,
     shell: false,
@@ -246,7 +295,8 @@ function clearHeartbeat() {
 
 function scheduleReconnect(reason) {
   if (stopping || reconnectTimer) return;
-  const delay = Math.min(30_000, 500 * 2 ** reconnectAttempt);
+  const base = Math.min(30_000, 500 * 2 ** reconnectAttempt);
+  const delay = Math.min(30_000, Math.floor(base * (0.75 + Math.random() * 0.5)));
   reconnectAttempt += 1;
   safeLog("warn", `${reason}. Reintentando en ${Math.ceil(delay / 1_000)} s.`);
   reconnectTimer = setTimeout(() => {
@@ -341,7 +391,7 @@ async function validateProjectPath(value) {
   return resolved;
 }
 
-function capture(executable, args, cwd, timeoutMs) {
+function capture(executable, args, cwd, timeoutMs, maxOutputChars = 20_000) {
   return new Promise((resolve, reject) => {
     const child = spawn(executable, args, {
       cwd,
@@ -359,10 +409,10 @@ function capture(executable, args, cwd, timeoutMs) {
     }, timeoutMs);
     timer.unref();
     child.stdout.setEncoding("utf8").on("data", (chunk) => {
-      stdout = `${stdout}${chunk}`.slice(-20_000);
+      stdout = `${stdout}${chunk}`.slice(-maxOutputChars);
     });
     child.stderr.setEncoding("utf8").on("data", (chunk) => {
-      stderr = `${stderr}${chunk}`.slice(-20_000);
+      stderr = `${stderr}${chunk}`.slice(-Math.min(maxOutputChars, 100_000));
     });
     child.once("error", (error) => {
       clearTimeout(timer);
@@ -379,6 +429,29 @@ function capture(executable, args, cwd, timeoutMs) {
 
 function safeId(value) {
   return typeof value === "string" && /^[A-Za-z0-9-]{1,100}$/u.test(value) ? value : null;
+}
+
+function safeEnvironment(value) {
+  if (typeof value !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(value)) {
+    throw new Error("Environment de Cloud inválido");
+  }
+  return value;
+}
+
+function safeTask(value) {
+  if (typeof value !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u.test(value)) {
+    throw new Error("Task de Cloud inválido");
+  }
+  return value;
+}
+
+function safeInstruction(value) {
+  if (typeof value !== "string") throw new Error("Instrucción de Cloud inválida");
+  const instruction = value.trim();
+  if (!instruction || instruction.length > 12_000 || instruction.includes("\u0000")) {
+    throw new Error("Instrucción de Cloud inválida");
+  }
+  return instruction;
 }
 
 function safeLog(level, message) {

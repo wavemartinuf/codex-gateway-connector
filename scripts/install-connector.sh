@@ -6,6 +6,7 @@ AGENT_URL="${CWG_CONNECTOR_AGENT_URL:-$REPOSITORY_RAW_URL/connector/connector.mj
 INSTALL_ROOT="${CWG_CONNECTOR_INSTALL_ROOT:-$HOME/.local/lib/codex-gateway}"
 CONFIG_ROOT="${CWG_CONNECTOR_CONFIG_ROOT:-$HOME/.config/codex-gateway}"
 UNIT_ROOT="${CWG_CONNECTOR_UNIT_ROOT:-$HOME/.config/systemd/user}"
+CONFIG_FILE="$CONFIG_ROOT/config.json"
 
 command -v curl >/dev/null 2>&1 || {
   echo "Se requiere curl." >&2
@@ -22,10 +23,20 @@ NODE_MAJOR="$(node -p 'Number(process.versions.node.split(".")[0])')"
   exit 1
 }
 
-CLOUD_URL="${CWG_CLOUD_URL:-}"
-VM_TOKEN="${CWG_VM_TOKEN:-}"
-PROJECT_PATH="${CWG_PROJECT_PATH:-}"
-CODEX_BIN="${CWG_CODEX_BIN:-}"
+read_config_field() {
+  CWG_EXISTING_CONFIG="$CONFIG_FILE" CWG_EXISTING_FIELD="$1" node -e '
+    const fs = require("node:fs");
+    try {
+      const value = JSON.parse(fs.readFileSync(process.env.CWG_EXISTING_CONFIG, "utf8"))[process.env.CWG_EXISTING_FIELD];
+      if (typeof value === "string" && value.length > 0 && !/[\r\n]/u.test(value)) process.stdout.write(value);
+    } catch {}
+  ' 2>/dev/null || true
+}
+
+CLOUD_URL="${CWG_CLOUD_URL:-$(read_config_field cloudUrl)}"
+VM_TOKEN="${CWG_VM_TOKEN:-$(read_config_field token)}"
+PROJECT_PATH="${CWG_PROJECT_PATH:-$(read_config_field projectPath)}"
+CODEX_BIN="${CWG_CODEX_BIN:-$(read_config_field codexBin)}"
 NONINTERACTIVE="${CWG_NONINTERACTIVE:-0}"
 
 if [ -z "$CLOUD_URL" ]; then
