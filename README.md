@@ -34,6 +34,10 @@ El instalador solicita el token sin mostrarlo y pregunta el directorio local del
 
 El token no se incluye en el comando ni debe guardarse en el historial del shell.
 
+Cuando el gateway acepta el token, el panel cambia a **Token validado** mientras el servicio termina
+de instalarse. No genere otro token durante esa fase. Si la VM tarda en aparecer en línea, el panel
+ofrece un diagnóstico listo para copiar.
+
 Si el panel reemplazó el token, vuelva a ejecutar el mismo comando y pegue el token nuevo cuando
 aparezca **Paso 1 de 2 · Token de conexión**. El instalador no conserva silenciosamente un token
 anterior en modo interactivo.
